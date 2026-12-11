@@ -122,14 +122,22 @@ saved messages. Runs on Linux, Windows and macOS.
   value range. All plots in the tab follow. Double-click, Esc or **Reset view**
   (on each zoomed plot, and in the toolbar) returns to the live view. Which
   drag pans and which zooms is set in Settings → Keyboard → Plot mouse.
+- **Second y-axis**: tick *Second y-axis (right)* in a plot's settings
+  (Y axis) to draw series on two scales. A *Y axis 2 (right)* section then
+  sets its own fixed or automatic range and lists every series of the plot,
+  each assigned to the left or the right axis (also set in the series'
+  details). Series on the right axis are marked **R** in the legend and
+  tooltip; an axis whose series share one colour has its labels in that
+  colour. A box zoom and a pan zoom and move both axes, each on its own scale.
 - **Vertical lines at timestamps** (like Lichtblick's time grid) run through
   the data and the state lanes; turn them off per plot in the settings panel
   (X axis).
 - A **settings panel** for the selected plot, laid out like Lichtblick's:
   title (rename), plot type, time window, legend on/off and values, fixed or
-  automatic y-axis range, timestamp lines, and per series: visibility, label
-  (alias), **colour picker** or palette colour, display style (line, line and
-  points, steps, state lane) and line width. Hide it with « (» brings it back)
+  automatic y-axis range, an optional second y-axis with its own range,
+  timestamp lines, and per series: visibility, label (alias), **colour
+  picker** or palette colour, display style (line, line and points, steps,
+  state lane), line width and y-axis (left or right). Hide it with « (» brings it back)
   and resize it by dragging its edge.
 - **Synced time bar**: hovering one plot moves the time bar on every plot and
   shows the values at that moment in each legend.

@@ -14,6 +14,7 @@ import {
   isValidWindow,
   PLOT_KINDS,
   DISPLAYS,
+  AXES,
   MAX_SERIES,
   HEX_COLOR,
   PLOTS_DOC_VERSION,
@@ -279,7 +280,8 @@ export class PlotModel {
   }
 
   // Changes plot settings; invalid values are ignored. Keys: title, kind,
-  // windowSec, legend, legendValues, timeGrid, yMin, yMax (null = automatic).
+  // windowSec, legend, legendValues, timeGrid, y2 (second y-axis on the
+  // right), yMin, yMax, y2Min, y2Max (null = automatic).
   updatePlot(id, patch) {
     const plot = this.plot(id);
     if (!plot) return false;
@@ -293,8 +295,8 @@ export class PlotModel {
       if (key === 'title' && typeof value === 'string' && value.trim()) set('title', value.trim().slice(0, 120));
       else if (key === 'kind' && PLOT_KINDS.includes(value)) set('kind', value);
       else if (key === 'windowSec' && isValidWindow(value)) set('windowSec', value);
-      else if ((key === 'legend' || key === 'legendValues' || key === 'timeGrid') && typeof value === 'boolean') set(key, value);
-      else if ((key === 'yMin' || key === 'yMax') && (value === null || (typeof value === 'number' && Number.isFinite(value)))) set(key, value);
+      else if ((key === 'legend' || key === 'legendValues' || key === 'timeGrid' || key === 'y2') && typeof value === 'boolean') set(key, value);
+      else if (['yMin', 'yMax', 'y2Min', 'y2Max'].includes(key) && (value === null || (typeof value === 'number' && Number.isFinite(value)))) set(key, value);
     }
     if (changed) this.changed();
     return changed;
@@ -302,7 +304,8 @@ export class PlotModel {
 
   // Changes series settings; invalid values are ignored. Keys: alias ('' to
   // use the topic), color (#rrggbb, null for the palette colour), slot
-  // (palette colour; clears color), display, width (1–6), visible.
+  // (palette colour; clears color), display, width (1–6), visible, axis
+  // ('y' left, 'y2' right: drawn there while the plot's second y-axis is on).
   updateSeries(plotId, seriesId, patch) {
     const s = this.plot(plotId)?.series.find((x) => x.id === seriesId);
     if (!s) return false;
@@ -319,6 +322,10 @@ export class PlotModel {
       } else if (key === 'display' && DISPLAYS.includes(value)) s.display = value;
       else if (key === 'width' && Number.isInteger(value) && value >= 1 && value <= 6) s.width = value;
       else if (key === 'visible' && typeof value === 'boolean') s.visible = value;
+      else if (key === 'axis' && AXES.includes(value)) {
+        if (value === 'y2') s.axis = 'y2';
+        else delete s.axis;
+      }
       else if (key === 'segs' && Array.isArray(value)) {
         // A new path (e.g. Follow by position), unless the plot has that series.
         const clean = sanitizeSeries({ topic: s.topic, segs: value });

@@ -1686,6 +1686,40 @@ body.moving-plot * {
   width: 100%;
   padding: 3px 6px;
 }
+.ps-axis-list {
+  margin-top: 8px;
+}
+.ps-axis-head {
+  margin-bottom: 2px;
+}
+.ps-axis-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.ps-axis-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.ps-axis-row {
+  grid-template-columns: minmax(0, 1fr) 130px;
+}
+/* marks a series drawn against the right y-axis (legend, tooltip) */
+.axis-tag {
+  flex: none;
+  margin-left: 4px;
+  padding: 0 3px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 13px;
+}
 .ps-series-head {
   display: flex;
   justify-content: space-between;

@@ -18,6 +18,9 @@ import {
   chartSeries,
   chartRange,
   chartAxis,
+  valueZoom,
+  hasRightAxis,
+  onRightAxis,
   legendValue,
   MIN_PLOT_HEIGHT,
   windowLabel,
@@ -116,7 +119,18 @@ describe('chart input', () => {
     const asked = [];
     const out = chartSeries(p, (topic, segs) => (asked.push([topic, segs]), [{ t: 1, v: 2 }]));
     assert.deepEqual(asked, [['a', ['x']]]);
-    assert.deepEqual(out, [{ label: 'X', slot: 2, color: '#ff0000', display: 'step', width: 3, points: [{ t: 1, v: 2 }] }]);
+    assert.deepEqual(out, [{ label: 'X', slot: 2, color: '#ff0000', display: 'step', width: 3, axis: 'y', points: [{ t: 1, v: 2 }] }]);
+  });
+
+  test('series go on the right axis only while the plot has a second y-axis', () => {
+    const series = [{ topic: 'a', axis: 'y2' }, { topic: 'b' }, { topic: 'c', axis: 'y2', display: 'state' }];
+    const axes = (extra) => chartSeries(plot(extra, series), () => []).map((s) => s.axis);
+    assert.deepEqual(axes({}), ['y', 'y', 'y'], 'second axis off: everything on the left');
+    assert.deepEqual(axes({ y2: true }), ['y2', 'y', 'y'], 'a state lane has no y-axis');
+    assert.deepEqual(axes({ y2: true, kind: 'states' }), ['y', 'y', 'y'], 'a State transitions plot has no y-axes');
+    assert.equal(hasRightAxis(plot({ y2: true })), true);
+    assert.equal(hasRightAxis(plot({ y2: true, kind: 'states' })), false);
+    assert.equal(onRightAxis(plot({ y2: true }), { axis: 'y2', display: 'line' }), true);
   });
 
   test('time range: zoom, then the live window (frozen or now), else everything', () => {
@@ -188,9 +202,28 @@ describe('chart input', () => {
 
   test('axis: a value zoom wins over the fixed range; plot type and time grid are passed on', () => {
     const p = plot({ yMin: 0, yMax: 100, kind: 'states' });
-    assert.deepEqual(chartAxis(p), { yMin: 0, yMax: 100, yZoomed: false, kind: 'states', timeGrid: true });
-    assert.deepEqual(chartAxis(p, { yMin: 10, yMax: 20 }), { yMin: 10, yMax: 20, yZoomed: true, kind: 'states', timeGrid: true }, 'a value zoom (pan drags move it)');
+    assert.deepEqual(chartAxis(p), { yMin: 0, yMax: 100, y2: null, yZoomed: false, kind: 'states', timeGrid: true });
+    assert.deepEqual(chartAxis(p, { yMin: 10, yMax: 20 }), { yMin: 10, yMax: 20, y2: null, yZoomed: true, kind: 'states', timeGrid: true }, 'a value zoom (pan drags move it)');
     assert.equal(chartAxis(plot({ timeGrid: false })).timeGrid, false);
+  });
+
+  test('axis: the second y-axis has its own range, and a value zoom of its own', () => {
+    const p = plot({ yMin: 0, yMax: 100, y2: true, y2Min: -5, y2Max: 5 });
+    assert.deepEqual(chartAxis(p).y2, { yMin: -5, yMax: 5 });
+    assert.equal(chartAxis(plot({ y2Min: -5, y2Max: 5 })).y2, null, 'off: no right axis');
+    const both = chartAxis(p, { yMin: 10, yMax: 20, y2Min: 1, y2Max: 2 });
+    assert.deepEqual([both.yMin, both.yMax, both.y2, both.yZoomed], [10, 20, { yMin: 1, yMax: 2 }, true]);
+    const rightOnly = chartAxis(p, { y2Min: 1, y2Max: 2 });
+    assert.deepEqual([rightOnly.yMin, rightOnly.yMax, rightOnly.y2, rightOnly.yZoomed], [0, 100, { yMin: 1, yMax: 2 }, true], 'the left axis keeps its range');
+  });
+
+  test('valueZoom: the value ranges of a zoom, per axis', () => {
+    assert.equal(valueZoom(null), null);
+    assert.equal(valueZoom({ t0: 1, t1: 2 }), null, 'time only');
+    assert.deepEqual(valueZoom({ t0: 1, t1: 2, yMin: 0, yMax: 1 }), { yMin: 0, yMax: 1 });
+    assert.deepEqual(valueZoom({ y2Min: 3, y2Max: 4 }), { y2Min: 3, y2Max: 4 });
+    assert.deepEqual(valueZoom({ yMin: 0, yMax: 1, y2Min: 3, y2Max: 4 }), { yMin: 0, yMax: 1, y2Min: 3, y2Max: 4 });
+    assert.equal(valueZoom({ yMin: 2, yMax: 1, y2Min: NaN, y2Max: 4 }), null, 'empty or invalid ranges');
   });
 });
 

@@ -1,6 +1,7 @@
-// Canvas time chart. In a time-series chart numeric series share one y-axis
-// (2px lines by default, recessive grid) and state series (e.g. booleans) are
-// drawn as state-transition lanes below it. A 'states' chart draws every
+// Canvas time chart. In a time-series chart numeric series share the left
+// y-axis, or with a second y-axis (axis.y2) those of axis 'y2' share one on
+// the right (2px lines by default, recessive grid), and state series (e.g.
+// booleans) are drawn as state-transition lanes below them. A 'states' chart draws every
 // series as a lane that shares the full height. Each lane has its label on
 // its own line above the bar, so labels are never cut to fit a gutter.
 //
@@ -43,8 +44,10 @@ export function noteScroll() {
   scrolledAt = performance.now();
 }
 
-const sameRange = (a, b) =>
-  Math.abs(a.t0 - b.t0) < 1e-6 && Math.abs(a.t1 - b.t1) < 1e-6 && (a.yMin ?? null) === (b.yMin ?? null) && (a.yMax ?? null) === (b.yMax ?? null);
+const VALUE_KEYS = ['yMin', 'yMax', 'y2Min', 'y2Max'];
+const sameRange = (a, b) => Math.abs(a.t0 - b.t0) < 1e-6 && Math.abs(a.t1 - b.t1) < 1e-6 && VALUE_KEYS.every((k) => (a[k] ?? null) === (b[k] ?? null));
+// The value axes in a geometry, as [key prefix, axis]: 'y' left, 'y2' right.
+const valueAxes = (g) => [['y', g.y], ['y2', g.y2]].filter(([, a]) => a);
 const BUTTON_MASK = [1, 4, 2]; // MouseEvent.buttons bit of button 0 (left), 1 (middle), 2 (right)
 
 // Colour of a series for the canvas: its own colour, else its palette colour.
@@ -52,8 +55,8 @@ const seriesColor = (s, token) => s.color || token(paletteVar(s.slot));
 
 export class LineChart {
   // opts.onHover(t | null): the hovered time (for syncing other charts).
-  // opts.onZoom({ t0, t1, yMin?, yMax? }): zoomed or panned (no yMin/yMax:
-  //   the value range stays as it is).
+  // opts.onZoom({ t0, t1, yMin?, yMax?, y2Min?, y2Max? }): zoomed or panned
+  //   (no yMin/yMax: the left value range stays as it is; y2…: the right one).
   // opts.onResetZoom(): double-click.
   constructor(container, opts = {}) {
     this.opts = opts;
@@ -102,9 +105,11 @@ export class LineChart {
     this.canvas.addEventListener('dblclick', () => this.opts.onResetZoom?.());
   }
 
-  // series: [{ label, slot, color?, display?, width?, points: [{t, v}] }]
+  // series: [{ label, slot, color?, display?, width?, axis?: 'y' | 'y2', points: [{t, v}] }]
   // range: { t0, t1 } or null for the data extent.
-  // axis: { yMin?, yMax?, kind?: 'timeseries' | 'states', timeGrid?: vertical lines at the time ticks }.
+  // axis: { yMin?, yMax?, y2?: { yMin?, yMax? } (a second y-axis on the right,
+  //   for the series of axis 'y2'), kind?: 'timeseries' | 'states',
+  //   timeGrid?: vertical lines at the time ticks }.
   // home: the range shown without a zoom (null: the data); zooming out and
   //   panning may go as far as it and the data collected.
   // until: the freeze (ms) — zooming and panning never go past it.
@@ -123,7 +128,7 @@ export class LineChart {
     if (this.geom) return this.geom;
     const base = this.lastGeom || this.defaultGeom(); // a new chart (plots drawn again) has no last layout
     if (!base || !this.range) return null;
-    return { ...base, t0: this.range.t0, t1: this.range.t1, y: null };
+    return { ...base, t0: this.range.t0, t1: this.range.t1, y: null, y2: null };
   }
 
   defaultGeom() {
@@ -275,8 +280,10 @@ export class LineChart {
     e.preventDefault();
     const range = { t0: g.t0, t1: g.t1 };
     const extent = this.extentFor(range);
-    const values = this.axis.yZoomed && g.y ? { min: g.y.min, max: g.y.max, px: g.y.bottom - g.y.top } : null;
-    const start = values ? { ...range, yMin: values.min, yMax: values.max } : range;
+    // In a value zoom the values move too, on each axis by its own scale.
+    const values = this.axis.yZoomed ? valueAxes(g).map(([k, a]) => ({ k, min: a.min, max: a.max, px: a.bottom - a.top })) : [];
+    const start = { ...range };
+    for (const v of values) Object.assign(start, { [`${v.k}Min`]: v.min, [`${v.k}Max`]: v.max });
     let last = start;
     let pending = null;
     let frame = 0;
@@ -292,9 +299,9 @@ export class LineChart {
         const dx = ev.clientX - rect.left - x0;
         const dy = ev.clientY - rect.top - y0;
         const z = panBy(range, (-dx / (g.right - g.left)) * (range.t1 - range.t0), extent);
-        if (values) {
-          const dv = (dy / values.px) * (values.max - values.min);
-          Object.assign(z, { yMin: values.min + dv, yMax: values.max + dv });
+        for (const v of values) {
+          const dv = (dy / v.px) * (v.max - v.min);
+          Object.assign(z, { [`${v.k}Min`]: v.min + dv, [`${v.k}Max`]: v.max + dv });
         }
         pending = z;
         frame ||= requestAnimationFrame(report);
@@ -322,7 +329,8 @@ export class LineChart {
     const y0 = e.clientY - rect.top;
     if (x0 < g.left || x0 > g.right || y0 < g.top || y0 > g.bottom) return;
     e.preventDefault(); // no text selection while dragging
-    const yZoom = !!g.y && y0 >= g.y.top && y0 <= g.y.bottom;
+    const num = g.y || g.y2; // the numeric area (both axes span the same height)
+    const yZoom = !!num && y0 >= num.top && y0 <= num.bottom;
     const sel = el('div', 'chart-sel');
     this.root.append(sel);
     const d = { x0, y0, x1: x0, y1: y0, yZoom, sel };
@@ -333,8 +341,8 @@ export class LineChart {
         d.x1 = clamp(ev.clientX - rect.left, g.left, g.right);
         d.y1 = ev.clientY - rect.top;
         const tall = d.yZoom && Math.abs(d.y1 - d.y0) >= 12;
-        const top = tall ? clamp(Math.min(d.y0, d.y1), g.y.top, g.y.bottom) : g.top;
-        const bottom = tall ? clamp(Math.max(d.y0, d.y1), g.y.top, g.y.bottom) : g.bottom;
+        const top = tall ? clamp(Math.min(d.y0, d.y1), num.top, num.bottom) : g.top;
+        const bottom = tall ? clamp(Math.max(d.y0, d.y1), num.top, num.bottom) : g.bottom;
         Object.assign(sel.style, {
           left: `${Math.min(d.x0, d.x1)}px`,
           width: `${Math.abs(d.x1 - d.x0)}px`,
@@ -348,9 +356,12 @@ export class LineChart {
         // `g`: the geometry when the drag started (the chart may have redrawn since).
         const zoom = { t0: timeAt(g, Math.min(d.x0, d.x1)), t1: timeAt(g, Math.max(d.x0, d.x1)) };
         if (d.yZoom && Math.abs(d.y1 - d.y0) >= 12) {
-          const valueAt = (y) => g.y.min + (1 - (clamp(y, g.y.top, g.y.bottom) - g.y.top) / (g.y.bottom - g.y.top)) * (g.y.max - g.y.min);
-          zoom.yMin = valueAt(Math.max(d.y0, d.y1));
-          zoom.yMax = valueAt(Math.min(d.y0, d.y1));
+          // Every value axis zooms into the same box.
+          for (const [k, a] of valueAxes(g)) {
+            const valueAt = (y) => a.min + (1 - (clamp(y, a.top, a.bottom) - a.top) / (a.bottom - a.top)) * (a.max - a.min);
+            zoom[`${k}Min`] = valueAt(Math.max(d.y0, d.y1));
+            zoom[`${k}Max`] = valueAt(Math.min(d.y0, d.y1));
+          }
         }
         this.opts.onZoom?.(zoom);
       },
@@ -388,10 +399,15 @@ export class LineChart {
     const allStates = this.axis.kind === 'states';
     const states = allStates ? this.series : this.series.filter((s) => s.display === 'state');
     // `points`: those in the time range; `all`: every point (to draw lines to the edges).
-    const numeric = allStates ? [] : this.series.filter((s) => s.display !== 'state').map((s) => ({ ...s, all: s.points, points: pointsBetween(s.points, t0, t1) }));
-    let min = Infinity;
-    let max = -Infinity;
-    for (const s of numeric) for (const p of s.points) (min = Math.min(min, p.v)), (max = Math.max(max, p.v));
+    // `side`: the y-axis a series is drawn against ('y2' only while the chart has a right axis).
+    const rightAxis = this.axis.y2 || null;
+    const numeric = allStates
+      ? []
+      : this.series.filter((s) => s.display !== 'state').map((s) => ({ ...s, side: rightAxis && s.axis === 'y2' ? 'y2' : 'y', all: s.points, points: pointsBetween(s.points, t0, t1) }));
+    // Value extent of the series on each axis.
+    const ext = { y: { min: Infinity, max: -Infinity }, y2: { min: Infinity, max: -Infinity } };
+    for (const s of numeric) for (const p of s.points) (ext[s.side].min = Math.min(ext[s.side].min, p.v)), (ext[s.side].max = Math.max(ext[s.side].max, p.v));
+    const min = Math.min(ext.y.min, ext.y2.min);
     const hasStates = states.some((s) => s.points.length && s.points[0].t <= t1);
 
     ctx.font = '11px ui-monospace, "JetBrains Mono", monospace';
@@ -424,23 +440,35 @@ export class LineChart {
     }
     const numBottom = states.length && hasNumeric ? lanesTop - LANE_GAP : bottom;
 
-    // y ticks first: the gutter is as wide as the widest label.
+    // y ticks first: each gutter is as wide as its widest label. An axis is
+    // drawn only when it has values to show (left: axis.yMin/yMax, right: axis.y2).
     let y = null;
+    let y2 = null;
     if (hasNumeric && numBottom - top > 20) {
-      const lo = Number.isFinite(this.axis.yMin) ? this.axis.yMin : min;
-      const hi = Number.isFinite(this.axis.yMax) ? this.axis.yMax : max;
-      const fixed = Number.isFinite(this.axis.yMin) && Number.isFinite(this.axis.yMax) && hi > lo;
       const count = Math.max(2, Math.floor((numBottom - top) / 50));
-      y = fixed ? { ...niceTicks(lo, hi, count), min: lo, max: hi } : niceTicks(Math.min(lo, hi), Math.max(lo, hi), count);
-      y.labels = y.ticks.filter((v) => v >= y.min - 1e-9 && v <= y.max + 1e-9).map((v) => [v, formatValue(v)]);
+      const ticksFor = ({ min: dataMin, max: dataMax }, set) => {
+        if (!Number.isFinite(dataMin)) return null;
+        const lo = Number.isFinite(set.yMin) ? set.yMin : dataMin;
+        const hi = Number.isFinite(set.yMax) ? set.yMax : dataMax;
+        const fixed = Number.isFinite(set.yMin) && Number.isFinite(set.yMax) && hi > lo;
+        const a = fixed ? { ...niceTicks(lo, hi, count), min: lo, max: hi } : niceTicks(Math.min(lo, hi), Math.max(lo, hi), count);
+        a.labels = a.ticks.filter((v) => v >= a.min - 1e-9 && v <= a.max + 1e-9).map((v) => [v, formatValue(v)]);
+        return a;
+      };
+      y = ticksFor(ext.y, this.axis);
+      if (rightAxis) y2 = ticksFor(ext.y2, rightAxis);
     }
-    const gutter = y ? Math.max(...y.labels.map(([, l]) => ctx.measureText(l).width)) + 14 : 0;
-    const left = Math.max(y ? 40 : 10, Math.ceil(gutter));
-    const right = w - PAD.r;
+    const gutterOf = (a) => (a && a.labels.length ? Math.max(...a.labels.map(([, l]) => ctx.measureText(l).width)) + 14 : 0);
+    const left = Math.max(y ? 40 : 10, Math.ceil(gutterOf(y)));
+    const right = w - Math.max(PAD.r, y2 ? Math.max(40, Math.ceil(gutterOf(y2))) : 0);
     const X = (t) => left + ((t - t0) / (t1 - t0)) * (right - left);
-    const Y = y ? (v) => top + (1 - (v - y.min) / (y.max - y.min)) * (numBottom - top) : null;
+    const scale = (a) => (a ? (v) => top + (1 - (v - a.min) / (a.max - a.min)) * (numBottom - top) : null);
+    const Y = scale(y);
+    const Y2 = scale(y2);
+    const Yof = (s) => (s.side === 'y2' ? Y2 : Y);
+    const axisGeom = (a) => (a ? { top, bottom: numBottom, min: a.min, max: a.max } : null);
     // laneLabels: what each lane shows (read by tests and for debugging).
-    this.geom = { left, right, top, bottom, t0, t1, y: y ? { top, bottom: numBottom, min: y.min, max: y.max } : null, lanes: states.length, laneLabels: [] };
+    this.geom = { left, right, top, bottom, t0, t1, y: axisGeom(y), y2: axisGeom(y2), lanes: states.length, laneLabels: [] };
     this.lastGeom = this.geom; // the plot area, for zooming where nothing is drawn
 
     // Time axis.
@@ -466,19 +494,43 @@ export class LineChart {
       ctx.stroke();
     };
 
-    // Numeric area: grid, y labels, lines.
-    if (y) {
+    // Numeric area: grid, y labels, lines. The grid follows the left axis
+    // (the right one when only it has values); the right axis has tick marks.
+    if (y || y2) {
       ctx.strokeStyle = token('--grid');
-      ctx.fillStyle = token('--muted');
       ctx.lineWidth = 1;
-      ctx.textAlign = 'right';
-      for (const [v, label] of y.labels) {
-        const yy = Math.round(Y(v)) + 0.5;
+      // With two axes, an axis whose series all share one colour has its
+      // labels in that colour, so it reads which axis belongs to which line.
+      const labelColor = (side) => {
+        if (!y2) return token('--muted');
+        const colors = new Set(numeric.filter((s) => s.side === side && s.points.length).map((s) => seriesColor(s, token)));
+        return colors.size === 1 ? [...colors][0] : token('--muted');
+      };
+      const axisLabels = (a, A, side) => {
+        const gridded = side === 'y' || !y;
+        ctx.fillStyle = labelColor(side);
+        ctx.textAlign = side === 'y' ? 'right' : 'left';
+        for (const [v, label] of a.labels) {
+          const yy = Math.round(A(v)) + 0.5;
+          ctx.beginPath();
+          if (gridded) {
+            ctx.moveTo(left, yy);
+            ctx.lineTo(right, yy);
+          } else {
+            ctx.moveTo(right - 4, yy);
+            ctx.lineTo(right, yy);
+          }
+          ctx.stroke();
+          ctx.fillText(label, side === 'y' ? left - 8 : right + 8, yy);
+        }
+      };
+      if (y) axisLabels(y, Y, 'y');
+      if (y2) {
+        axisLabels(y2, Y2, 'y2');
         ctx.beginPath();
-        ctx.moveTo(left, yy);
-        ctx.lineTo(right, yy);
+        ctx.moveTo(Math.round(right) + 0.5, top);
+        ctx.lineTo(Math.round(right) + 0.5, numBottom);
         ctx.stroke();
-        ctx.fillText(label, left - 8, yy);
       }
       if (timeGrid) verticals(top, numBottom);
       ctx.save();
@@ -488,7 +540,8 @@ export class LineChart {
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       for (const s of numeric) {
-        if (!s.points.length) continue;
+        const V = Yof(s);
+        if (!s.points.length || !V) continue;
         const color = seriesColor(s, token);
         ctx.strokeStyle = color;
         ctx.lineWidth = s.width || 2;
@@ -496,9 +549,9 @@ export class LineChart {
         // At most a few points per pixel column: the line looks the same.
         const line = decimate(s.all, t0, t1, Math.ceil(right - left));
         line.forEach((p, i) => {
-          if (i === 0) return ctx.moveTo(X(p.t), Y(p.v));
-          if (s.display === 'step') ctx.lineTo(X(p.t), Y(line[i - 1].v));
-          ctx.lineTo(X(p.t), Y(p.v));
+          if (i === 0) return ctx.moveTo(X(p.t), V(p.v));
+          if (s.display === 'step') ctx.lineTo(X(p.t), V(line[i - 1].v));
+          ctx.lineTo(X(p.t), V(p.v));
         });
         ctx.stroke();
         if (s.display === 'points' || s.points.length <= 60) {
@@ -506,7 +559,7 @@ export class LineChart {
           const r = s.display === 'points' ? 3.5 : 3;
           for (const p of s.points.length <= 60 ? s.points : pointsBetween(line, t0, t1)) {
             ctx.beginPath();
-            ctx.arc(X(p.t), Y(p.v), r, 0, Math.PI * 2);
+            ctx.arc(X(p.t), V(p.v), r, 0, Math.PI * 2);
             ctx.fill();
           }
         }
@@ -525,7 +578,7 @@ export class LineChart {
     for (const lane of lanes) this.drawLane(ctx, lane, { token, X, t0, t1, left, right, ticks: timeGrid ? ticks : [] });
     this.geom.laneBars = lanes.map((l) => ({ top: l.barTop, height: l.bar })); // for tests and debugging
 
-    this.drawHover(ctx, { token, X, Y, numeric, states, t0, t1, left, right, top, bottom, w });
+    this.drawHover(ctx, { token, X, Yof, numeric, states, t0, t1, left, right, top, bottom, w });
   }
 
   drawLane(ctx, { s, inline, labelY, barTop, bar }, { token, X, t0, t1, left, right, ticks }) {
@@ -629,12 +682,13 @@ export class LineChart {
     const rows = [];
     for (const s of g.numeric) {
       const p = nearest(s.points, t);
-      if (!p || !g.Y) continue;
+      const V = g.Yof(s);
+      if (!p || !V) continue;
       ctx.fillStyle = seriesColor(s, g.token);
       ctx.strokeStyle = g.token('--panel');
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(g.X(p.t), g.Y(p.v), 4.5, 0, Math.PI * 2);
+      ctx.arc(g.X(p.t), V(p.v), 4.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       rows.push([s, formatValue(p.v)]);
@@ -654,7 +708,9 @@ export class LineChart {
       const row = el('div', 'chart-tip-row');
       const sw = el('span', 'swatch');
       sw.style.background = seriesCss(s);
-      row.append(sw, el('span', 'chart-tip-label', s.label), el('span', 'chart-tip-value', value));
+      const label = el('span', 'chart-tip-label', s.label);
+      if (s.side === 'y2') label.append(el('span', 'axis-tag', 'R'));
+      row.append(sw, label, el('span', 'chart-tip-value', value));
       this.tip.append(row);
     }
     this.tip.hidden = false;

@@ -63,6 +63,14 @@ describe('sanitizePlot', () => {
     assert.equal(p.yMax, 5);
     assert.equal(p.title, 't0', 'title falls back to the first topic');
   });
+  test('second y-axis: off unless saved on; series keep the right axis only', () => {
+    const off = sanitizePlot({ series: [{ topic: 'a' }] });
+    assert.deepEqual([off.y2, off.y2Min, off.y2Max], [false, null, null]);
+    const on = sanitizePlot({ y2: true, y2Min: -2, y2Max: 'x', series: [{ topic: 'a', axis: 'y2' }, { topic: 'b', axis: 'left' }, { topic: 'c', axis: 'y' }] });
+    assert.deepEqual([on.y2, on.y2Min, on.y2Max], [true, -2, null]);
+    assert.deepEqual(on.series.map((s) => s.axis), ['y2', undefined, undefined]);
+    assert.equal(sanitizePlot({ y2: 'yes', series: [] }).y2, false);
+  });
   test('keeps a custom time window', () => {
     assert.equal(sanitizePlot({ series: [{ topic: 't' }], windowSec: 5400 }).windowSec, 5400);
   });

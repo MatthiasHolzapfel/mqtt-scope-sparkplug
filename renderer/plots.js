@@ -23,7 +23,7 @@ import { renderPlotSettings } from './plotSettings.js';
 import { renderLegend, updateLegend, kindToggle, windowSelect, resetViewButton } from './plotCard.js';
 import { openPlotPicker } from './plotPicker.js';
 import { seriesKey } from './plotMath.js';
-import { MIN_PLOT_WIDTH, labelOf, sourceLabel, displayFromHistory, layoutWeight, minPlotHeight, chartSeries, chartRange, chartAxis, plotCsv, csvRange, positionIn } from './plotView.js';
+import { MIN_PLOT_WIDTH, labelOf, sourceLabel, displayFromHistory, layoutWeight, minPlotHeight, chartSeries, chartRange, chartAxis, valueZoom, plotCsv, csvRange, positionIn } from './plotView.js';
 
 const SAVE_DELAY_MS = 300;
 const REDRAW_MS = 500;
@@ -379,7 +379,8 @@ export class PlotsPanel {
   zoom(plot, z) {
     if (!(z.t1 > z.t0)) return;
     this.zoomByTab.set(this.tab.id, { t0: z.t0, t1: z.t1 });
-    if (Number.isFinite(z.yMin) && Number.isFinite(z.yMax) && z.yMax > z.yMin) this.yZoom.set(plot.id, { yMin: z.yMin, yMax: z.yMax });
+    const values = valueZoom(z); // left and/or right y-axis
+    if (values) this.yZoom.set(plot.id, values);
     this.updateZoomUi();
     this.redraw();
   }
