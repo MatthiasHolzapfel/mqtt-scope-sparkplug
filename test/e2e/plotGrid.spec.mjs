@@ -403,10 +403,13 @@ test('State transitions plot: every series is a labelled lane, no legend or y ax
   expect((await charts(page))[0].geom.y).toBeNull();
   // Settings: plot type follows; y axis, legend and per-series style do not apply.
   await expect(panel.locator('select[name="plot-kind"]')).toHaveValue('states');
-  await expect(panel.locator('details.ps-section', { hasText: 'Y axis' })).toBeHidden();
+  // Both y-axis sections (the left axis, and the second axis on the right).
+  await expect(panel.locator('details.ps-section:has(input[name="plot-yMin"])')).toBeHidden();
+  await expect(panel.locator('details.ps-section:has(input[name="plot-y2Min"])')).toBeHidden();
   await expect(panel.locator('details.ps-section', { hasText: 'Legend' })).toBeHidden();
   await panel.locator('.ps-series-item').first().locator('summary').click();
   await expect(panel.locator('.ps-series-item').first().locator('select[name="series-display"]')).toBeHidden();
+  await expect(panel.locator('.ps-series-item').first().locator('select[name="series-axis"]')).toBeHidden();
   // The lane label shows the value at the latest point.
   await broker.publish('robot/state', JSON.stringify({ battery: 80, speed: 1, driving: false, docked: false }));
   await expect.poll(async () => (await charts(page))[0].geom?.laneLabels.map((l) => l.value)).toEqual(['80', 'false']);
