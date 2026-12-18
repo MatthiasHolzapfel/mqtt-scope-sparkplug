@@ -1,7 +1,7 @@
 {
   "name": "mqtt-scope",
   "productName": "MQTT_Lab",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "MQTT_Lab: desktop MQTT client with Sparkplug B decoding, based on MQTT Scope: live topic tree, message inspector, live plots and a publisher",
   "main": "main/main.js",
   "license": "MIT",
