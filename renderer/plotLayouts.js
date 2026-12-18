@@ -18,6 +18,9 @@ export const MAX_COLUMNS = 4;
 export const DISPLAYS = ['line', 'points', 'step', 'state'];
 export const MAX_SERIES = 8; // series per plot (one per palette colour)
 export const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+// The y-axis a numeric series is drawn against: 'y' (left) or 'y2' (right,
+// used only while the plot's second y-axis is on).
+export const AXES = ['y', 'y2'];
 const DISPLAY_SET = new Set(DISPLAYS);
 
 // The saved plots document this version writes (see plotsDocFrom).
@@ -53,6 +56,8 @@ export function sanitizeSeries(s, slotFallback = 0) {
   };
   if (typeof s.alias === 'string' && s.alias.trim()) out.alias = s.alias.trim().slice(0, 120);
   if (typeof s.color === 'string' && HEX_COLOR.test(s.color)) out.color = s.color.toLowerCase();
+  // Saved only for the right axis, so plots without one read as before.
+  if (s.axis === 'y2') out.axis = 'y2';
   return out;
 }
 
@@ -73,6 +78,10 @@ export function sanitizePlot(p) {
     timeGrid: p.timeGrid !== false,
     yMin: finiteOrNull(p.yMin),
     yMax: finiteOrNull(p.yMax),
+    // Second y-axis (right): off by default; series opt in with axis: 'y2'.
+    y2: p.y2 === true,
+    y2Min: finiteOrNull(p.y2Min),
+    y2Max: finiteOrNull(p.y2Max),
     series,
   };
 }

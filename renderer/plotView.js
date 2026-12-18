@@ -91,6 +91,11 @@ export function layoutWeight(plot) {
   return (plot.kind === 'states' ? 60 : 220) + Math.max(plot.kind === 'states' ? 1 : 0, laneCount(plot)) * 34;
 }
 
+// The plot draws a second y-axis on the right (time-series plots only).
+export const hasRightAxis = (plot) => plot.y2 === true && plot.kind !== 'states';
+// A series is drawn against the right y-axis: assigned to it while that axis is on.
+export const onRightAxis = (plot, s) => hasRightAxis(plot) && s.axis === 'y2' && s.display !== 'state';
+
 // The chart's input for a plot: its visible series with their points.
 export function chartSeries(plot, pointsOf) {
   return visibleSeries(plot).map((s) => ({
@@ -99,6 +104,7 @@ export function chartSeries(plot, pointsOf) {
     color: s.color,
     display: s.display,
     width: s.width,
+    axis: onRightAxis(plot, s) ? 'y2' : 'y',
     points: pointsOf(s.topic, s.segs),
   }));
 }
@@ -120,9 +126,31 @@ export function csvRange(plot, series, opts = {}) {
   return chartRange(plot, series, opts) ?? (opts.frozenAt ? { t0: -Infinity, t1: opts.frozenAt } : null);
 }
 
-// Axis settings for the chart: a value zoom wins over the plot's fixed range.
+// The value ranges of a zoom ({ yMin, yMax } for the left axis, { y2Min,
+// y2Max } for the right one; either or both), or null when it has none.
+export function valueZoom(z) {
+  if (!z) return null;
+  const pair = (lo, hi) => Number.isFinite(lo) && Number.isFinite(hi) && hi > lo;
+  const out = {};
+  if (pair(z.yMin, z.yMax)) Object.assign(out, { yMin: z.yMin, yMax: z.yMax });
+  if (pair(z.y2Min, z.y2Max)) Object.assign(out, { y2Min: z.y2Min, y2Max: z.y2Max });
+  return Object.keys(out).length ? out : null;
+}
+
+// Axis settings for the chart: a value zoom wins over the plot's fixed range,
+// per axis. y2: the right axis' range, or null when the plot has none.
 export function chartAxis(plot, yZoom = null) {
-  return { yMin: yZoom ? yZoom.yMin : plot.yMin, yMax: yZoom ? yZoom.yMax : plot.yMax, yZoomed: !!yZoom, kind: plot.kind, timeGrid: plot.timeGrid !== false };
+  const z = valueZoom(yZoom) || {};
+  const left = 'yMin' in z;
+  const right = 'y2Min' in z;
+  return {
+    yMin: left ? z.yMin : plot.yMin,
+    yMax: left ? z.yMax : plot.yMax,
+    y2: hasRightAxis(plot) ? { yMin: right ? z.y2Min : plot.y2Min, yMax: right ? z.y2Max : plot.y2Max } : null,
+    yZoomed: left || right,
+    kind: plot.kind,
+    timeGrid: plot.timeGrid !== false,
+  };
 }
 
 // Legend value of a series, as { text, title }: the point nearest the

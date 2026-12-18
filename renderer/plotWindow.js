@@ -9,7 +9,7 @@ import { LineChart, setPlotMouse } from './chart.js';
 import { sanitizePlot } from './plotLayouts.js';
 import { PlotData } from './plotData.js';
 import { seriesKey } from './plotMath.js';
-import { chartSeries, chartRange, chartAxis } from './plotView.js';
+import { chartSeries, chartRange, chartAxis, valueZoom } from './plotView.js';
 import { renderLegend, updateLegend, kindToggle, windowSelect, resetViewButton } from './plotCard.js';
 import { normalizeSettings } from './settings.js';
 import { comboFromEvent, keyBelongsToTarget, resolveBindings } from './keys.js';
@@ -50,7 +50,7 @@ function start(init, keys) {
     onHover: () => updateLegend(legend, plot, pointsOf, { hoverTime: chart.hoverTime, frozenAt }),
     onZoom: (z) => {
       // A time-only zoom (wheel, pan) keeps the value zoom.
-      zoom = Number.isFinite(z.yMin) || !zoom ? z : { ...z, yMin: zoom.yMin, yMax: zoom.yMax };
+      zoom = valueZoom(z) || !zoom ? z : { ...z, ...valueZoom(zoom) };
       reset.hidden = false;
       redraw();
     },
@@ -89,8 +89,7 @@ function start(init, keys) {
 
   function redraw() {
     const series = chartSeries(plot, pointsOf);
-    const yZoom = zoom && Number.isFinite(zoom.yMin) && Number.isFinite(zoom.yMax) ? zoom : null;
-    chart.setData(series, chartRange(plot, series, { zoom, frozenAt }), chartAxis(plot, yZoom), chartRange(plot, series, { frozenAt }), frozenAt);
+    chart.setData(series, chartRange(plot, series, { zoom, frozenAt }), chartAxis(plot, zoom), chartRange(plot, series, { frozenAt }), frozenAt);
     updateLegend(legend, plot, pointsOf, { hoverTime: chart.hoverTime, frozenAt });
   }
 

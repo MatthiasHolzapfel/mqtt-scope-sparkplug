@@ -53,7 +53,7 @@ test('settings panel: rename, window, legend, y axis, series label, colour, disp
   await panel(page).locator('input[name="plot-yMin"]').press('Tab');
   await panel(page).locator('input[name="plot-yMax"]').fill('100');
   await panel(page).locator('input[name="plot-yMax"]').press('Tab');
-  await expect.poll(() => page.evaluate(() => [...window.__mqttscope.plots.charts.values()][0].axis)).toEqual({ yMin: 0, yMax: 100, yZoomed: false, kind: 'timeseries', timeGrid: true });
+  await expect.poll(() => page.evaluate(() => [...window.__mqttscope.plots.charts.values()][0].axis)).toEqual({ yMin: 0, yMax: 100, y2: null, yZoomed: false, kind: 'timeseries', timeGrid: true });
 
   // Booleans default to a state bar.
   expect(await chartSeries(page)).toEqual([
@@ -88,6 +88,84 @@ test('settings panel: rename, window, legend, y axis, series label, colour, disp
   // Selecting another plot shows its settings.
   await page.locator('.plot-card').nth(1).locator('.plot-head').click();
   await expect(panel(page).locator('input[name="plot-title"]')).toHaveValue('hall/temp');
+  expect(errors).toEqual([]);
+});
+
+test('second y-axis: switched on in the settings, series assigned to it, its own range, zoomed with the left one', async ({ env }) => {
+  const { page, userData, profileId, errors } = await setup(env);
+  await page.evaluate(() => {
+    const { plots } = window.__mqttscope;
+    plots.addSeries(plots.plots[0].id, 'robot/state', ['speed'], { alias: 'Speed', quiet: true });
+    plots.renderAll();
+  });
+  const card = page.locator('.plot-card').first();
+  const chart = () => page.evaluate(() => {
+    const c = [...window.__mqttscope.plots.charts.values()][0];
+    return { axis: c.axis, sides: c.series.map((s) => [s.label, s.axis]), y: c.geom?.y ?? null, y2: c.geom?.y2 ?? null, right: c.geom?.right, width: c.canvas.clientWidth };
+  });
+  const y2Section = panel(page).locator('.ps-y2');
+
+  // Off by default: one axis, no section for a second one.
+  await expect(y2Section).toBeHidden();
+  expect((await chart()).axis.y2).toBeNull();
+
+  // The checkbox brings up the Y axis 2 section with every series in it.
+  await panel(page).locator('input[name="plot-y2"]').check();
+  await expect(y2Section).toBeVisible();
+  await expect(panel(page).locator('.ps-section > summary').filter({ hasText: 'Y axis 1 (left)' })).toHaveCount(1);
+  const rows = y2Section.locator('.ps-axis-row');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: 'Driving' }).locator('select')).toBeDisabled(); // a state lane has no y-axis
+  expect((await chart()).axis.y2).toEqual({ yMin: null, yMax: null });
+
+  // Assign Speed to the right axis: drawn there, marked in the legend.
+  await rows.filter({ hasText: 'Speed' }).locator('select').selectOption('y2');
+  await expect.poll(async () => (await chart()).sides).toEqual([['Battery', 'y'], ['Driving', 'y'], ['Speed', 'y2']]);
+  await expect.poll(async () => (await chart()).y2 !== null).toBe(true);
+  const both = await chart();
+  expect(both.y).not.toBeNull();
+  expect(both.width - both.right).toBeGreaterThanOrEqual(40); // room for the right labels
+  await expect(card.locator('.legend-chip').filter({ hasText: 'Speed' }).locator('.axis-tag')).toHaveText('R');
+  await expect(card.locator('.legend-chip').filter({ hasText: 'Battery' }).locator('.axis-tag')).toHaveCount(0);
+  // The series' own settings show the same choice.
+  const speed = panel(page).locator('.ps-series-item').filter({ hasText: 'Speed' });
+  await speed.locator('summary .ps-series-name').click();
+  await expect(speed.locator('select[name="series-axis"]')).toHaveValue('y2');
+
+  // Its own fixed range.
+  await panel(page).locator('input[name="plot-y2Min"]').fill('0');
+  await panel(page).locator('input[name="plot-y2Min"]').press('Tab');
+  await panel(page).locator('input[name="plot-y2Max"]').fill('5');
+  await panel(page).locator('input[name="plot-y2Max"]').press('Tab');
+  await expect.poll(async () => (await chart()).y2).toMatchObject({ min: 0, max: 5 });
+  await waitForLayout(userData, profileId, (d) => {
+    const p = d.tabs[0].plots[0];
+    return p.y2 === true && p.y2Min === 0 && p.y2Max === 5 && p.series.find((s) => s.alias === 'Speed')?.axis === 'y2';
+  });
+
+  // A box zoom zooms both axes, each by its own scale; Reset view clears both.
+  await page.locator('.plots-toolbar').getByRole('button', { name: 'Freeze' }).click();
+  const c = await card.locator('canvas').boundingBox();
+  const g = await page.evaluate(() => [...window.__mqttscope.plots.charts.values()][0].geom);
+  await page.mouse.move(c.x + g.left + (g.right - g.left) * 0.2, c.y + g.y.top + (g.y.bottom - g.y.top) * 0.25);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(c.x + g.left + (g.right - g.left) * 0.8, c.y + g.y.top + (g.y.bottom - g.y.top) * 0.75, { steps: 6 });
+  await page.mouse.up({ button: 'right' });
+  const zoomed = (await chart()).axis;
+  expect(zoomed.yZoomed).toBe(true);
+  expect(zoomed.y2.yMin).toBeCloseTo(1.25, 1);
+  expect(zoomed.y2.yMax).toBeCloseTo(3.75, 1);
+  expect(zoomed.yMax - zoomed.yMin).toBeLessThan(g.y.max - g.y.min);
+  await card.locator('.reset-view').click();
+  await expect.poll(async () => (await chart()).axis.y2).toEqual({ yMin: 0, yMax: 5 });
+
+  // Switched off: everything back on one axis; the assignment is kept for next time.
+  await panel(page).locator('input[name="plot-y2"]').uncheck();
+  await expect(panel(page).locator('.ps-y2')).toBeHidden();
+  await expect.poll(async () => (await chart()).sides).toEqual([['Battery', 'y'], ['Driving', 'y'], ['Speed', 'y']]);
+  expect((await chart()).y2).toBeNull();
+  await expect(card.locator('.axis-tag')).toHaveCount(0);
+  await waitForLayout(userData, profileId, (d) => d.tabs[0].plots[0].y2 === false && d.tabs[0].plots[0].series.find((s) => s.alias === 'Speed')?.axis === 'y2');
   expect(errors).toEqual([]);
 });
 

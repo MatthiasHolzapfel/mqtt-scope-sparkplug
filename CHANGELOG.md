@@ -6,6 +6,20 @@ All notable changes to MQTT Scope. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Second y-axis.** A plot can show a second y-axis on the right: tick
+  *Second y-axis (right)* in its settings (Y axis). The new *Y axis 2 (right)*
+  section has its own fixed or automatic range (Min, Max) and lists every
+  series of the plot with the axis it is drawn against, left or right; the
+  series' own settings offer the same choice. Series on the right axis are
+  marked **R** in the legend and the tooltip, and an axis whose series share
+  one colour has its labels in that colour. A box zoom and a value pan zoom
+  and move both axes, each on its own scale. The setting and the assignments
+  are saved with the plot and in exported layouts; switching the second axis
+  off puts every series back on the left axis and keeps the assignments for
+  next time.
+
 ## [0.5.1] - 2026-11-27
 
 First release of **MQTT_Lab**, a fork of MQTT Scope 0.5.0 with Sparkplug B

@@ -1,6 +1,7 @@
 // The settings panel for the selected plot (laid out like Lichtblick's plot
-// panel): title, plot type, time window, legend, y-axis range and, per
-// series, visibility, label, colour, display style and line width. Changes
+// panel): title, plot type, time window, legend, y-axis range, an optional
+// second y-axis (its range and which series it shows) and, per series,
+// visibility, label, colour, display style, line width and y-axis. Changes
 // go through the plot model, which validates and saves them.
 //
 //   renderPlotSettings(container, {
@@ -20,6 +21,10 @@ import { resolvedColor, windowSelect } from './plotCard.js';
 import { nameParts, pathFromSegments } from './jsonPath.js';
 
 const LINE_WIDTHS = [1, 2, 3, 4, 5, 6];
+const AXIS_OPTIONS = [
+  ['y', 'Left (Y axis 1)'],
+  ['y2', 'Right (Y axis 2)'],
+];
 
 export function renderPlotSettings(container, { model, plot, openSeries, onChanged, onAddSeries, onHide, positionOf = () => null }) {
   container.textContent = '';
@@ -48,7 +53,7 @@ export function renderPlotSettings(container, { model, plot, openSeries, onChang
     return l;
   };
 
-  // Y axis
+  // Y axes
   const axisInput = (key) => {
     const i = Object.assign(el('input', 'input'), { type: 'number', placeholder: 'Auto', name: `plot-${key}`, value: plot[key] ?? '' });
     i.step = 'any';
@@ -70,10 +75,56 @@ export function renderPlotSettings(container, { model, plot, openSeries, onChang
   // A State transitions plot labels its lanes and has no y axis.
   const legend = section('Legend', check('Show legend', 'legend'), check('Show values', 'legendValues'));
   legend.hidden = plot.kind === 'states';
-  const yAxis = section('Y axis', row('Min', axisInput('yMin')), row('Max', axisInput('yMax')));
+  // The second y-axis: a checkbox here; once on, its own section with its
+  // range and which series it shows (also set per series below).
+  const y2 = Object.assign(el('input'), { type: 'checkbox', checked: plot.y2, name: 'plot-y2' });
+  y2.addEventListener('change', () => update({ y2: y2.checked }, 'all'));
+  const y2Check = el('label', 'check');
+  y2Check.title = 'Show a second y-axis on the right, for the series you assign to it';
+  y2Check.append(y2, document.createTextNode(' Second y-axis (right)'));
+  const yAxis = section(plot.y2 ? 'Y axis 1 (left)' : 'Y axis', row('Min', axisInput('yMin')), row('Max', axisInput('yMax')), y2Check);
   yAxis.hidden = plot.kind === 'states';
+  const y2Axis = section('Y axis 2 (right)', row('Min', axisInput('y2Min')), row('Max', axisInput('y2Max')), axisAssignment(model, plot, onChanged));
+  y2Axis.classList.add('ps-y2');
+  y2Axis.hidden = plot.kind === 'states' || !plot.y2;
   const xAxis = section('X axis', check('Vertical lines at timestamps', 'timeGrid'));
-  container.append(section('General', row('Title', title), row('Plot type', kind), row('Time window', win)), legend, xAxis, yAxis, section('Series', seriesHead, list));
+  container.append(section('General', row('Title', title), row('Plot type', kind), row('Time window', win)), legend, xAxis, yAxis, y2Axis, section('Series', seriesHead, list));
+}
+
+// A y-axis menu for a series (one in the Y axis 2 section, one in the
+// series' details); every menu of a series shows the same choice.
+function axisSelect(model, plot, s, onChanged) {
+  const sel = select('series-axis', AXIS_OPTIONS, s.axis === 'y2' ? 'y2' : 'y');
+  sel.dataset.axisOf = s.id;
+  sel.disabled = s.display === 'state';
+  sel.title = sel.disabled ? 'A state lane is drawn below the axes' : 'The y-axis this series is drawn against';
+  sel.addEventListener('change', () => {
+    if (!model.updateSeries(plot.id, s.id, { axis: sel.value })) return;
+    const panel = sel.closest('.plot-settings') || document;
+    for (const other of panel.querySelectorAll(`select[data-axis-of="${CSS.escape(s.id)}"]`)) other.value = sel.value;
+    onChanged('card');
+  });
+  return sel;
+}
+
+// Every series of the plot with the y-axis it is drawn against.
+function axisAssignment(model, plot, onChanged) {
+  const box = el('div', 'ps-axis-list');
+  box.append(el('div', 'ps-axis-head muted small', 'Series on each axis'));
+  if (!plot.series.length) box.append(el('div', 'muted small', 'Add series to assign them to an axis.'));
+  for (const s of plot.series) {
+    const r = el('label', 'ps-row ps-axis-row');
+    const name = el('span', 'ps-label ps-axis-name');
+    const sw = el('span', 'swatch');
+    sw.style.background = resolvedColor(s);
+    const text = el('span', 'ps-axis-text', labelOf(s));
+    text.dataset.labelOf = s.id;
+    name.title = sourceLabel(s.topic, s.segs);
+    name.append(sw, text);
+    r.append(name, axisSelect(model, plot, s, onChanged));
+    box.append(r);
+  }
+  return box;
 }
 
 function seriesSettings(model, plot, s, { openSeries, onChanged, positionOf }) {
@@ -126,6 +177,8 @@ function seriesSettings(model, plot, s, { openSeries, onChanged, positionOf }) {
   alias.addEventListener('input', () => {
     update({ alias: alias.value });
     name.textContent = labelOf(s);
+    const panel = item.closest('.plot-settings') || document;
+    for (const t of panel.querySelectorAll(`[data-label-of="${CSS.escape(s.id)}"]`)) t.textContent = labelOf(s);
   });
   body.append(row('Label', alias));
 
@@ -160,12 +213,22 @@ function seriesSettings(model, plot, s, { openSeries, onChanged, positionOf }) {
   displayRow.hidden = plot.kind === 'states';
   const widthRow = row('Line width', width);
   widthRow.hidden = plot.kind === 'states' || s.display === 'state';
+  // The y-axis, while the plot has a second one.
+  const axisRow = row('Y axis', axisSelect(model, plot, s, onChanged));
+  axisRow.hidden = plot.kind === 'states' || !plot.y2 || s.display === 'state';
   display.addEventListener('change', () => {
     update({ display: display.value }, 'card');
     widthRow.hidden = s.display === 'state';
+    axisRow.hidden = plot.kind === 'states' || !plot.y2 || s.display === 'state';
+    // A state lane has no y-axis.
+    const panel = item.closest('.plot-settings') || document;
+    for (const sel of panel.querySelectorAll(`select[data-axis-of="${CSS.escape(s.id)}"]`)) {
+      sel.disabled = s.display === 'state';
+      sel.title = sel.disabled ? 'A state lane is drawn below the axes' : 'The y-axis this series is drawn against';
+    }
   });
   width.addEventListener('change', () => update({ width: Number(width.value) }, 'redraw'));
-  body.append(displayRow, widthRow);
+  body.append(displayRow, widthRow, axisRow);
   item.append(summary, body);
   return item;
 }

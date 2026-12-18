@@ -7,7 +7,7 @@ import { icon } from './icons.js';
 import { WINDOWS } from './plotLayouts.js';
 import { openWindowPicker } from './windowPicker.js';
 import { seriesKey } from './plotMath.js';
-import { windowLabel, labelOf, sourceLabel, seriesCss, paletteVar, showsLegend, legendValue } from './plotView.js';
+import { windowLabel, labelOf, sourceLabel, seriesCss, paletteVar, showsLegend, legendValue, onRightAxis } from './plotView.js';
 
 // A series' colour as #rrggbb (its own, else its palette colour).
 export function resolvedColor(series) {
@@ -30,7 +30,10 @@ export function renderLegend(plot, actions = null) {
     if (actions) label.addEventListener('dblclick', () => actions.onRename(s));
     const value = el('span', 'legend-value');
     value.hidden = !plot.legendValues;
-    chip.append(sw, label, value);
+    chip.append(sw, label);
+    // Drawn against the second y-axis (on the right).
+    if (onRightAxis(plot, s)) chip.append(Object.assign(el('span', 'axis-tag', 'R'), { title: 'On the right y-axis (Y axis 2)' }));
+    chip.append(value);
     if (actions) chip.append(button('✎', 'Set alias', () => actions.onRename(s), 'chip-edit'), button('×', 'Remove series', () => actions.onRemove(s), 'chip-x'));
     legend.append(chip);
   }

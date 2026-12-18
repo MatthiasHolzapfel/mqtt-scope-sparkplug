@@ -180,6 +180,29 @@ describe('changing plots and series', () => {
     assert.equal(m.updatePlot('nope', { title: 'X' }), false);
   });
 
+  test('second y-axis: off by default, then on with a range of its own', () => {
+    const m = withPlots('A');
+    const p = m.plots[0];
+    assert.deepEqual([p.y2, p.y2Min, p.y2Max], [false, null, null]);
+    assert.equal(m.updatePlot(p.id, { y2: true, y2Min: -1, y2Max: 1 }), true);
+    assert.deepEqual([p.y2, p.y2Min, p.y2Max], [true, -1, 1]);
+    assert.equal(m.updatePlot(p.id, { y2: 'yes', y2Min: NaN, y2Max: 'x' }), false);
+    assert.equal(m.updatePlot(p.id, { y2Max: null }), true);
+    assert.equal(p.y2Max, null);
+  });
+
+  test('updateSeries: the y-axis a series is drawn against', () => {
+    const m = model();
+    const { plot: p, series: s } = m.addSeries(null, { topic: 'a' });
+    assert.equal(s.axis, undefined, 'left by default');
+    assert.equal(m.updateSeries(p.id, s.id, { axis: 'y2' }), true);
+    assert.equal(s.axis, 'y2');
+    assert.equal(m.updateSeries(p.id, s.id, { axis: 'right' }), false);
+    assert.equal(m.updateSeries(p.id, s.id, { axis: 'y' }), true);
+    assert.equal('axis' in s, false, 'left is not saved');
+    assert.equal(m.updateSeries(p.id, s.id, { axis: 'y' }), false);
+  });
+
   test('updateSeries: its path (Follow by position), unless invalid or already in the plot', () => {
     const m = model();
     const named = ['events', { field: 'name', equals: 'evt-2' }, 'v'];
