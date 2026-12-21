@@ -82,6 +82,11 @@ jobs:
           - os: windows-latest
             dist: dist:win
             update-info: latest.yml
+          # Intel (x64) on purpose: GitHub's macOS arm64 runners (macos-latest,
+          # macos-15) were not allocated within the 15 min queue limit, which
+          # blocked the v0.6.0 release. Switch back to an arm64 label once
+          # capacity recovers. Mac asset names carry the arch (mac-x64 vs
+          # mac-arm64), which the updater's latest-mac.yml depends on.
           - os: macos-15-intel
             dist: dist:mac
             update-info: latest-mac.yml
