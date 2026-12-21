@@ -82,7 +82,7 @@ jobs:
           - os: windows-latest
             dist: dist:win
             update-info: latest.yml
-          - os: macos-latest
+          - os: macos-15
             dist: dist:mac
             update-info: latest-mac.yml
     runs-on: ${{ matrix.os }}
